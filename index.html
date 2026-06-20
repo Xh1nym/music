@@ -1,0 +1,1381 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>IRON_CORE_OS — 自动化增肌追踪与负荷分析系统</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&display=swap');
+
+:root {
+  --phosphor-green: #00ff41;
+  --phosphor-dim: #00cc33;
+  --amber-warning: #ffb000;
+  --red-alert: #ff2d00;
+  --paper-white: #f5f5dc;
+  --metal-silver: #c0c0c0;
+  --terminal-black: #0a0a0a;
+  --terminal-dark: #1a1a1a;
+  --font-mono: 'SF Mono','Monaco','Menlo','Courier New',monospace;
+
+  /* ── Design tokens: 透明度阶梯 ── */
+  --green-04: rgba(0,255,65,0.04);
+  --green-08: rgba(0,255,65,0.08);
+  --green-15: rgba(0,255,65,0.15);
+  --green-25: rgba(0,255,65,0.25);
+  --green-45: rgba(0,255,65,0.45);
+  --amber-15: rgba(255,176,0,0.15);
+  --amber-25: rgba(255,176,0,0.25);
+  --silver-15: rgba(192,192,192,0.15);
+  --silver-25: rgba(192,192,192,0.25);
+
+  /* ── 字号比例尺度 ── */
+  --fs-2xs: 9px; --fs-xs: 10px; --fs-sm: 11px; --fs-base: 12px; --fs-md: 14px;
+  --fs-lg: 16px; --fs-xl: 20px; --fs-2xl: 28px; --fs-3xl: 36px; --fs-4xl: 44px;
+
+  /* ── 8px 间距系统 ── */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
+  --sp-5: 20px; --sp-6: 24px; --sp-7: 32px; --sp-8: 48px;
+
+  /* ── 缓动函数 ── */
+  --ease-out-expo: cubic-bezier(.16,1,.3,1);
+  --ease-in-out-soft: cubic-bezier(.4,0,.2,1);
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-size: 14px; scroll-behavior: smooth; }
+
+body {
+  font-family: var(--font-mono);
+  background: var(--terminal-black);
+  color: var(--phosphor-green);
+  min-height: 100vh;
+  overflow-x: hidden;
+  letter-spacing: 0.5px;
+}
+
+/* ── CRT overlay ── */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0,0,0,0.15) 0px,
+    rgba(0,0,0,0.15) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9998;
+  background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.6) 100%);
+}
+
+.glow { text-shadow: 0 0 3px currentColor, 0 0 6px currentColor; }
+.glow-weak { text-shadow: 0 0 2px currentColor; }
+.glow-strong { text-shadow: 0 0 4px currentColor, 0 0 12px currentColor, 0 0 24px var(--green-25); }
+
+.cursor::after {
+  content: '█';
+  animation: blink 1s step-end infinite;
+  margin-left: 2px;
+}
+
+/* ── Keyframes ── */
+@keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+@keyframes overload-pulse {
+  0%, 100% { color: var(--phosphor-green); text-shadow: 0 0 2px currentColor; }
+  50% { color: var(--red-alert); text-shadow: 0 0 6px var(--red-alert); }
+}
+@keyframes boot-scan {
+  0%   { top: -4px; opacity: 0; }
+  3%   { opacity: 1; }
+  92%  { opacity: 1; }
+  100% { top: calc(100% + 4px); opacity: 0; }
+}
+@keyframes scroll-left {
+  0%   { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+@keyframes scroll-right {
+  0%   { transform: translateX(-50%); }
+  100% { transform: translateX(0); }
+}
+@keyframes scan-down {
+  0%   { top: -2px; }
+  100% { top: 100%; }
+}
+@keyframes curtain-open-left  { to { transform: translateX(-100%); } }
+@keyframes curtain-open-right { to { transform: translateX(100%); } }
+@keyframes curtain-open-top   { to { transform: translateY(-100%); } }
+@keyframes curtain-open-bottom{ to { transform: translateY(100%); } }
+@keyframes fade-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes dot-breathe {
+  0%, 100% { box-shadow: 0 0 6px currentColor; }
+  50% { box-shadow: 0 0 9px currentColor; }
+}
+
+/* ── Boot overlay ── */
+#bootOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: var(--terminal-black);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+}
+.boot-scanline {
+  position: absolute;
+  left: 0; right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, var(--phosphor-green) 20%, var(--phosphor-green) 80%, transparent 100%);
+  box-shadow: 0 0 12px 4px var(--phosphor-green), 0 0 40px 10px rgba(0,255,65,0.4), 0 0 80px 20px rgba(0,255,65,0.15);
+  animation: boot-scan 3s ease-in-out forwards;
+}
+.boot-text {
+  font-family: var(--font-mono);
+  font-size: 22px;
+  color: var(--phosphor-green);
+  text-shadow: 0 0 10px var(--phosphor-green), 0 0 30px rgba(0,255,65,0.3);
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  opacity: 0;
+  transition: opacity 0.3s;
+  z-index: 1;
+  white-space: nowrap;
+}
+.boot-text.visible { opacity: 1; }
+
+/* ── Curtains ── */
+.curtain-lr {
+  position: fixed; inset: 0; z-index: 9999; display: none; pointer-events: none;
+}
+.curtain-lr.active { display: block; }
+.curtain-left, .curtain-right {
+  position: absolute; top: 0; bottom: 0; width: 50%; background: var(--terminal-black);
+}
+.curtain-left { left: 0; }
+.curtain-right { right: 0; }
+.curtain-lr.open .curtain-left  { animation: curtain-open-left  0.8s cubic-bezier(.7,0,.3,1) forwards; }
+.curtain-lr.open .curtain-right { animation: curtain-open-right 0.8s cubic-bezier(.7,0,.3,1) forwards; }
+
+.curtain-tb {
+  position: fixed; inset: 0; z-index: 9999; display: none; pointer-events: none;
+}
+.curtain-tb.active { display: block; }
+.curtain-top, .curtain-bottom {
+  position: absolute; left: 0; right: 0; height: 50%; background: var(--terminal-black);
+}
+.curtain-top { top: 0; }
+.curtain-bottom { bottom: 0; }
+.curtain-tb.open .curtain-top    { animation: curtain-open-top    0.8s cubic-bezier(.7,0,.3,1) forwards; }
+.curtain-tb.open .curtain-bottom { animation: curtain-open-bottom 0.8s cubic-bezier(.7,0,.3,1) forwards; }
+
+/* ── Fixed header ── */
+.fixed-header {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 800;
+  padding: 14px 32px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: rgba(0,0,0,0.88);
+  box-shadow: 0 4px 24px rgba(0,0,0,0.7), 0 1px 0 rgba(0,255,65,0.15);
+  border-bottom: 1px solid rgba(0,255,65,0.12);
+  backdrop-filter: blur(6px);
+}
+.fixed-header .sys-title { letter-spacing: 1px; }
+.fixed-header .status-bar { margin: 0; padding: 0; border-top: none; }
+.fixed-header::after {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--green-25), transparent);
+}
+
+/* ── Marquee ── */
+.section-marquee {
+  position: relative;
+  width: 100%;
+  height: 300vh;
+  overflow: visible;
+  padding-top: 50px;
+}
+.marquee-container {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+}
+.marquee-wrapper {
+  transform: skewY(-4deg);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  transition: opacity 0.15s, transform 0.15s;
+}
+.marquee-row { overflow: hidden; position: relative; }
+.marquee-row::before,
+.marquee-row::after {
+  content: '';
+  position: absolute;
+  top: 0; bottom: 0;
+  width: 120px;
+  z-index: 10;
+  pointer-events: none;
+}
+.marquee-row::before { left: 0;  background: linear-gradient(90deg,  var(--terminal-black) 0%, transparent 100%); }
+.marquee-row::after  { right: 0; background: linear-gradient(-90deg, var(--terminal-black) 0%, transparent 100%); }
+.marquee-track { display: flex; gap: 14px; width: max-content; }
+.row-1 .marquee-track { animation: scroll-left  30s linear infinite; }
+.row-2 .marquee-track { animation: scroll-right 30s linear infinite; }
+
+.img-card {
+  flex-shrink: 0;
+  width: 260px; height: 340px;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(0,255,65,0.15);
+  transition: border-color 0.3s, box-shadow 0.3s;
+}
+.img-card:hover { border-color: var(--phosphor-green); box-shadow: 0 0 20px rgba(0,255,65,0.15); }
+.img-card img {
+  width: 100%; height: 100%;
+  object-fit: cover;
+  filter: grayscale(100%) contrast(1.15) brightness(0.85);
+  transition: filter 0.4s var(--ease-in-out-soft), transform 0.4s var(--ease-in-out-soft);
+}
+.img-card:hover img { filter: grayscale(70%) contrast(1.2) brightness(0.95); transform: scale(1.06); }
+.img-card .overlay {
+  position: absolute; inset: 0;
+  background: linear-gradient(transparent 50%, rgba(0,0,0,0.85) 100%);
+  display: flex; flex-direction: column; justify-content: flex-end;
+  padding: 14px;
+  opacity: 0; transition: opacity 0.3s;
+}
+.img-card:hover .overlay { opacity: 1; }
+.overlay .tag { font-size: 9px; color: var(--amber-warning); letter-spacing: 2px; text-transform: uppercase; margin-bottom: 4px; }
+.overlay .name { font-size: 13px; font-weight: 700; color: var(--phosphor-green); letter-spacing: 1px; text-shadow: 0 0 3px var(--phosphor-green); }
+.img-card .scan {
+  position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(0,255,65,0.25), transparent);
+  animation: scan-down 4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* ── 3D Sphere ── */
+.sphere-container {
+  position: absolute; inset: 0;
+  display: flex; justify-content: center; align-items: center;
+  perspective: 1200px;
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.3s;
+  z-index: 5;
+}
+.sphere-container.active { opacity: 1; pointer-events: auto; }
+.sphere { position: relative; width: 0; height: 0; transform-style: preserve-3d; }
+.sphere .sphere-card {
+  position: absolute;
+  width: 100px; height: 130px;
+  margin-left: -50px; margin-top: -65px;
+  overflow: hidden;
+  border: 1px solid rgba(0,255,65,0.2);
+  backface-visibility: hidden;
+  transition: transform 0.1s linear;
+}
+.sphere .sphere-card img { width: 100%; height: 100%; object-fit: cover; filter: grayscale(100%) contrast(1.1) brightness(0.85); }
+.sphere .sphere-card:hover { border-color: var(--phosphor-green); box-shadow: 0 0 15px rgba(0,255,65,0.2); }
+.sphere .sphere-card:hover img { filter: grayscale(60%) contrast(1.2) brightness(0.95); }
+.sphere-card.dissolving {
+  transition: opacity 0.7s var(--ease-out-expo), transform 0.7s var(--ease-out-expo);
+  opacity: 0;
+  transform: scale(0.2);
+}
+
+/* ── Snap cue ── */
+.snap-cue {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%) scale(0.6);
+  font-size: 64px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 6;
+  filter: drop-shadow(0 0 4px var(--phosphor-green)) drop-shadow(0 0 16px var(--green-45));
+}
+.snap-cue.flash { animation: snap-flash 0.3s var(--ease-out-expo) forwards; }
+@keyframes snap-flash {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+  40%  { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.4); }
+}
+
+/* ── Particles ── */
+.particle {
+  position: fixed;
+  width: 5px; height: 5px;
+  border-radius: 1px;
+  pointer-events: none;
+  z-index: 6;
+  animation: particle-fly 0.9s var(--ease-out-expo) forwards;
+}
+@keyframes particle-fly {
+  0%   { opacity: 1; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.2); }
+}
+
+/* ── Control text reveal ── */
+.control-text {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-mono);
+  font-size: 52px;
+  font-weight: 700;
+  letter-spacing: 8px;
+  color: var(--phosphor-green);
+  white-space: nowrap;
+  opacity: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+.control-text.visible { opacity: 1; text-shadow: 0 0 4px currentColor, 0 0 12px currentColor, 0 0 24px var(--green-25); }
+
+:focus-visible { outline: 2px solid var(--phosphor-green); outline-offset: 2px; box-shadow: 0 0 8px var(--phosphor-green); }
+
+/* ── App wrapper (CRT bezel) ── */
+.app {
+  max-width: 1200px;
+  margin: 20px auto;
+  padding: 24px;
+  border: 3px solid var(--metal-silver);
+  border-radius: 6px;
+  box-shadow:
+    0 0 20px rgba(192,192,192,0.15),
+    inset 0 0 40px rgba(0,0,0,0.6),
+    inset 0 0 80px rgba(0,255,65,0.03),
+    inset 0 1px 0 rgba(255,255,255,0.04);
+  background: var(--terminal-black);
+  position: relative;
+}
+.app::before {
+  content: '';
+  position: absolute; inset: 4px;
+  border: 1px solid rgba(192,192,192,0.2);
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.sys-title { font-size: 44px; font-weight: 700; letter-spacing: 2px; text-shadow: 0 0 4px var(--phosphor-green), 0 0 12px var(--phosphor-green); }
+
+/* ── Status bar ── */
+.status-bar {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  font-size: 12px; margin-top: 14px; padding-top: 14px;
+  border-top: 1px solid rgba(0,255,65,0.2);
+}
+.status-indicator { width: 12px; height: 12px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+.status-indicator.green { background: var(--phosphor-green); color: var(--phosphor-green); animation: dot-breathe 2.4s ease-in-out infinite; }
+.status-indicator.amber { background: var(--amber-warning); color: var(--amber-warning); animation: dot-breathe 2.4s ease-in-out infinite; }
+.status-indicator.red   { background: var(--red-alert);     color: var(--red-alert);     animation: dot-breathe 2.4s ease-in-out infinite; }
+.status-indicator.off   { background: var(--terminal-dark); border: 1px solid var(--phosphor-dim); }
+.status-group { display: flex; align-items: center; gap: 6px; }
+.music-toggle { background: none; border: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; padding: 0; display: flex; align-items: center; gap: 6px; transition: opacity 0.15s; }
+.music-toggle:hover { opacity: 0.75; }
+.clock { color: var(--amber-warning); }
+.pulse-icon { color: var(--amber-warning); font-size: 16px; animation: pulse 2s infinite; text-shadow: 0 0 4px var(--amber-warning); }
+
+/* ── Panels ── */
+.panel { border: 1px solid var(--phosphor-green); padding: 16px; margin-bottom: 20px; position: relative; box-shadow: 0 0 6px rgba(0,255,65,0.08); }
+.panel-label { position: absolute; top: -10px; left: 12px; background: var(--terminal-black); padding: 0 8px; font-size: 11px; color: var(--amber-warning); letter-spacing: 1px; text-transform: uppercase; }
+
+/* ── Form ── */
+.form-panel { background: linear-gradient(180deg, #2a2a2a 0%, #1a1a1a 100%); border-color: var(--metal-silver) !important; }
+.record-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.field label { display: block; font-size: 11px; color: var(--phosphor-dim); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 1px; }
+.field input, .field select {
+  width: 100%;
+  background: var(--terminal-dark);
+  border: 1px solid var(--phosphor-dim);
+  color: var(--phosphor-green);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  padding: 8px 10px;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.field input:focus, .field select:focus { border-color: var(--phosphor-green); box-shadow: inset 3px 0 0 var(--phosphor-green), 0 0 4px var(--phosphor-green); }
+.field select {
+  -webkit-appearance: none; appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M0 0l6 8 6-8z' fill='%2300ff41'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center; padding-right: 30px; cursor: pointer;
+}
+.field select option { background: var(--terminal-dark); color: var(--phosphor-green); }
+
+/* ── Button ── */
+.btn-execute {
+  grid-column: 1 / -1;
+  background: linear-gradient(180deg, #333 0%, #222 100%);
+  border: 2px solid var(--metal-silver);
+  color: var(--phosphor-green);
+  font-family: var(--font-mono);
+  font-size: 16px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 2px;
+  padding: 14px 20px; cursor: pointer; min-height: 44px;
+  transition: background 0.15s, box-shadow 0.15s, text-shadow 0.15s, letter-spacing 0.2s, transform 0.1s;
+  text-shadow: 0 0 2px var(--phosphor-green);
+  box-shadow: inset 2px 2px 0 rgba(255,255,255,0.1), inset -2px -2px 0 rgba(0,0,0,0.4);
+}
+.btn-execute:hover { background: linear-gradient(180deg, #444 0%, #333 100%); box-shadow: 0 0 12px var(--metal-silver), inset 2px 2px 0 rgba(255,255,255,0.1), inset -2px -2px 0 rgba(0,0,0,0.4); letter-spacing: 2.5px; }
+.btn-execute:active { box-shadow: inset -2px -2px 0 rgba(255,255,255,0.1), inset 2px 2px 0 rgba(0,0,0,0.4); transform: translateY(1px); }
+.btn-execute.loading { pointer-events: none; opacity: 0.7; }
+
+/* ── Dashboard ── */
+.dashboard { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 20px; }
+.dash-card { border: 1px solid var(--phosphor-green); padding: 16px; text-align: center; position: relative; box-shadow: 0 0 6px rgba(0,255,65,0.08); animation: fade-rise 0.35s var(--ease-out-expo) backwards; }
+.dash-card::before {
+  content: '';
+  position: absolute;
+  top: -1px; left: -1px;
+  width: 8px; height: 8px;
+  border-top: 1px solid var(--metal-silver);
+  border-left: 1px solid var(--metal-silver);
+  opacity: 0.6;
+}
+.dash-card .card-label { font-size: var(--fs-sm); color: var(--amber-warning); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
+.dash-card .card-value { font-size: var(--fs-2xl); font-weight: 700; text-shadow: 0 0 3px currentColor; }
+.dash-card .card-unit { font-size: 14px; color: var(--phosphor-dim); margin-left: 4px; }
+.dash-card .card-foot { font-size: 11px; color: var(--metal-silver); margin-top: 6px; }
+
+/* ── Progress bar ── */
+.progress-wrap { margin-top: 12px; }
+.progress-track { height: 24px; background: var(--terminal-dark); border: 2px solid var(--phosphor-dim); box-shadow: inset 2px 2px 4px rgba(0,0,0,0.6), inset -1px -1px 0 rgba(255,255,255,0.05), inset 0 1px 0 rgba(255,255,255,0.08); position: relative; overflow: hidden; }
+.progress-fill {
+  height: 100%;
+  background: repeating-linear-gradient(90deg, var(--phosphor-green) 0px, var(--phosphor-green) 8px, var(--phosphor-dim) 8px, var(--phosphor-dim) 10px);
+  width: 0%; transition: width 0.5s ease; box-shadow: 0 0 6px var(--phosphor-green);
+}
+.progress-label { font-size: 10px; color: var(--metal-silver); margin-top: 4px; display: flex; justify-content: space-between; }
+
+/* ── Gauge ── */
+.gauge-container { display: flex; flex-direction: column; align-items: center; margin-top: 10px; }
+.gauge { width: 100px; height: 100px; border-radius: 50%; border: 2px solid var(--metal-silver); position: relative; background: var(--terminal-dark); box-shadow: 0 0 8px rgba(192,192,192,0.2), inset 0 0 12px rgba(0,0,0,0.5); }
+.gauge-tick { position: absolute; width: 2px; height: 8px; background: var(--phosphor-dim); top: 4px; left: 50%; transform-origin: 50% 46px; }
+.gauge-needle { position: absolute; width: 2px; height: 38px; background: var(--red-alert); bottom: 50%; left: 50%; transform-origin: 50% 100%; transform: translateX(-50%) rotate(0deg); transition: transform 0.8s ease; box-shadow: 0 0 4px var(--red-alert); }
+.gauge-center { position: absolute; width: 10px; height: 10px; background: var(--phosphor-green); border-radius: 50%; top: 50%; left: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 4px var(--phosphor-green); }
+.gauge-value-label { font-size: 11px; color: var(--phosphor-dim); margin-top: 8px; }
+
+/* ── History table ── */
+.history-grid-header { display: grid; grid-template-columns: 1.2fr 1.5fr 1fr 1.2fr 0.8fr 0.5fr; gap: 2px; font-size: 11px; color: var(--amber-warning); text-transform: uppercase; letter-spacing: 1px; padding: 8px 0; border-bottom: 1px solid var(--phosphor-dim); }
+.history-grid-header span { padding: 0 6px; }
+.history-row { display: grid; grid-template-columns: 1.2fr 1.5fr 1fr 1.2fr 0.8fr 0.5fr; gap: 2px; font-size: 12px; padding: 8px 0; border-bottom: 1px solid rgba(0,255,65,0.1); transition: background 0.15s var(--ease-in-out-soft), color 0.15s var(--ease-in-out-soft); cursor: default; animation: fade-rise 0.3s var(--ease-out-expo) backwards; }
+.history-row:hover { background: rgba(0,255,65,0.08); color: #fff; }
+.history-row span { padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-row .status-cell { display: flex; align-items: center; gap: 4px; padding: 0 6px; }
+.history-row .delete-btn { background: none; border: 1px solid var(--red-alert); color: var(--red-alert); font-family: var(--font-mono); font-size: 10px; padding: 2px 6px; cursor: pointer; text-transform: uppercase; transition: background 0.15s, transform 0.15s; }
+.history-row .delete-btn:hover { background: var(--red-alert); color: var(--terminal-black); transform: scale(1.05); }
+.empty-state { text-align: center; padding: 30px; color: var(--metal-silver); font-size: 12px; }
+
+/* ── Filter bar ── */
+.filter-bar { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+.filter-bar label { font-size: 11px; color: var(--phosphor-dim); text-transform: uppercase; }
+.filter-bar select {
+  background: var(--terminal-dark); border: 1px solid var(--amber-warning); color: var(--phosphor-green);
+  font-family: var(--font-mono); font-size: 12px; padding: 4px 8px; outline: none;
+  -webkit-appearance: none; appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M0 0l6 8 6-8z' fill='%23ffb000'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 8px center; padding-right: 26px;
+}
+
+/* ── Toast ── */
+.toast { position: fixed; bottom: 30px; right: 30px; background: var(--terminal-dark); border: 1px solid var(--phosphor-green); color: var(--phosphor-green); font-family: var(--font-mono); font-size: 12px; padding: 10px 18px; z-index: 10001; opacity: 0; transition: opacity 0.3s; pointer-events: none; box-shadow: 0 0 10px rgba(0,255,65,0.2); }
+.toast.show { opacity: 1; }
+
+/* ── Footer ── */
+.app-footer { text-align: center; font-size: 11px; color: var(--metal-silver); padding: 20px 0; border-top: 1px solid rgba(0,255,65,0.15); margin-top: 20px; }
+
+/* ── Overload ── */
+.overload { animation: overload-pulse 1s ease infinite; }
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar { width: 10px; }
+::-webkit-scrollbar-track { background: var(--terminal-dark); }
+::-webkit-scrollbar-thumb { background: var(--phosphor-dim); box-shadow: 0 0 4px var(--green-25); }
+::-webkit-scrollbar-thumb:hover { background: var(--phosphor-green); }
+* { scrollbar-color: var(--phosphor-dim) var(--terminal-dark); }
+
+/* ── Responsive ── */
+@media (max-width: 1024px) {
+  .dashboard { grid-template-columns: repeat(2, 1fr); }
+  .sys-title { font-size: 32px; }
+}
+@media (max-width: 768px) {
+  .dashboard { grid-template-columns: 1fr; }
+  .record-form { grid-template-columns: 1fr; }
+  .history-grid-header, .history-row { grid-template-columns: 1fr 1.2fr 0.8fr 1fr 0.6fr 0.5fr; font-size: 10px; }
+  .sys-title { font-size: 26px; }
+  .status-bar { font-size: 11px; }
+  .img-card { width: 180px; height: 240px; }
+  .marquee-wrapper { transform: skewY(-3deg); }
+  .fixed-header { flex-wrap: wrap; gap: 8px; padding: 10px 16px; }
+  .fixed-header .sys-title { font-size: 13px; }
+  .fixed-header .status-bar { gap: 8px; font-size: 10px; }
+  .control-text { font-size: 32px; letter-spacing: 5px; }
+  .snap-cue { font-size: 44px; }
+}
+@media (max-width: 480px) {
+  .app { padding: 10px; }
+  .panel { padding: 10px; }
+  .sys-title { font-size: 20px; }
+  .history-grid-header, .history-row { grid-template-columns: 1fr 1fr 0.8fr; font-size: 9px; }
+  .history-grid-header span:nth-child(4),
+  .history-grid-header span:nth-child(5),
+  .history-row span:nth-child(4),
+  .history-row span:nth-child(5) { display: none; }
+  .dash-card .card-value { font-size: 28px; }
+  .gauge { width: 80px; height: 80px; }
+  .gauge-tick { transform-origin: 50% 36px; height: 6px; }
+  .gauge-needle { height: 28px; }
+  .img-card { width: 160px; height: 220px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+@media (prefers-contrast: high) {
+  :root { --phosphor-green: #33ff66; --phosphor-dim: #33ff66; --amber-warning: #ffcc00; --metal-silver: #ffffff; }
+  .panel, .dash-card, .fixed-header { border-width: 2px; }
+}
+</style>
+</head>
+<body>
+
+<!-- ═══════════ BOOT ═══════════ -->
+<div id="bootOverlay" role="status" aria-live="polite">
+  <div class="boot-scanline"></div>
+  <div class="boot-text" id="bootText"></div>
+</div>
+
+<div class="curtain-lr" id="curtainLR">
+  <div class="curtain-left"></div>
+  <div class="curtain-right"></div>
+</div>
+<div class="curtain-tb" id="curtainTB">
+  <div class="curtain-top"></div>
+  <div class="curtain-bottom"></div>
+</div>
+
+<audio id="bgMusic" src="music/song.mp3" loop preload="auto"></audio>
+
+<!-- ═══════════ FIXED HEADER ═══════════ -->
+<nav class="fixed-header" id="fixedHeader" aria-label="主导航">
+  <h1 class="sys-title glow-strong" style="font-size:18px;">自动化增肌追踪与负荷分析系统 v1.0<span class="cursor"></span></h1>
+  <div class="status-bar">
+    <div class="status-group">
+      <span class="status-indicator green" id="sysStatusDot"></span>
+      <span id="sysStatusText">系统在线</span>
+    </div>
+    <div class="status-group">
+      <span class="pulse-icon">⚡</span>
+    </div>
+    <div class="status-group">
+      <span>时间:</span>
+      <span class="clock" id="clockDisplay">--:--:--</span>
+    </div>
+    <div class="status-group">
+      <span>记录:</span>
+      <span id="recordCountStatus">0</span>
+    </div>
+    <div class="status-group">
+      <span>状态:</span>
+      <span class="status-indicator green" id="trainingStatusDot" style="width:10px;height:10px;"></span>
+      <span id="trainingStatusText">待机</span>
+    </div>
+    <div class="status-group">
+      <button class="music-toggle" id="musicToggle" type="button" aria-label="切换背景音乐" aria-pressed="true">
+        <span class="status-indicator green" id="musicDot" style="width:10px;height:10px;"></span>
+        <span id="musicLabel">音乐: 开</span>
+      </button>
+    </div>
+  </div>
+</nav>
+
+<!-- ═══════════ SECTION 1 — Marquee + Sphere ═══════════ -->
+<div class="section-marquee" id="sectionMarquee">
+  <div class="marquee-container" id="marqueeContainer">
+    <div class="marquee-wrapper" id="marqueeWrapper">
+      <div class="marquee-row row-1">
+        <div class="marquee-track" id="track1"></div>
+      </div>
+      <div class="marquee-row row-2">
+        <div class="marquee-track" id="track2"></div>
+      </div>
+    </div>
+    <div class="sphere-container" id="sphereContainer" role="img" aria-label="3D照片球体，可用鼠标拖拽或键盘方向键旋转" tabindex="0">
+      <div class="sphere" id="sphere"></div>
+      <div class="snap-cue" id="snapCue" aria-hidden="true">🫰</div>
+      <div class="control-text" id="controlText" aria-hidden="true"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════ MAIN APP ═══════════ -->
+<div class="app" id="mainApp">
+  <main>
+    <!-- ── INPUT_TERMINAL ── -->
+    <section class="panel form-panel">
+      <span class="panel-label">数据录入终端</span>
+      <form id="recordForm" class="record-form" autocomplete="off">
+        <div class="field">
+          <label for="exercise">训练动作</label>
+          <select id="exercise" required>
+            <option value="">-- 请选择 --</option>
+            <option value="SQUAT">深蹲</option>
+            <option value="BENCH_PRESS">卧推</option>
+            <option value="DEADLIFT">硬拉</option>
+            <option value="OVERHEAD_PRESS">过头推举</option>
+            <option value="PULL_UP">引体向上</option>
+            <option value="BARBELL_ROW">杠铃划船</option>
+            <option value="HIP_THRUST">臀推</option>
+            <option value="LUNGE">箭步蹲</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="date">日期</label>
+          <input type="date" id="date" required />
+        </div>
+        <div class="field">
+          <label for="sets">组数</label>
+          <input type="number" id="sets" min="1" step="1" placeholder="3" required />
+        </div>
+        <div class="field">
+          <label for="weight">重量(公斤)</label>
+          <input type="number" id="weight" min="0" step="0.5" placeholder="60" required />
+        </div>
+        <div class="field">
+          <label for="reps">次数</label>
+          <input type="number" id="reps" min="1" step="1" placeholder="8" required />
+        </div>
+        <div class="field">
+          <label for="bodyweight">体重(公斤)</label>
+          <input type="number" id="bodyweight" min="0" step="0.1" placeholder="70" required />
+        </div>
+        <button type="submit" class="btn-execute">&gt; 执行记录 [回车]</button>
+      </form>
+    </section>
+
+    <!-- ── ANALYSIS_DASHBOARD ── -->
+    <section class="panel">
+      <span class="panel-label">数据分析面板</span>
+      <div class="dashboard">
+        <div class="dash-card">
+          <div class="card-label">今日总负荷</div>
+          <div class="card-value glow" id="todayLoadValue">0<span class="card-unit">公斤</span></div>
+          <div class="card-foot" id="todayLoadFoot">暂无数据</div>
+          <div class="progress-wrap">
+            <div class="progress-track"><div class="progress-fill" id="loadProgress"></div></div>
+            <div class="progress-label"><span>0</span><span id="loadProgressMax">5000 公斤</span></div>
+          </div>
+        </div>
+        <div class="dash-card">
+          <div class="card-label">体重追踪</div>
+          <div class="card-value glow" id="currentWeightValue">--<span class="card-unit">公斤</span></div>
+          <div class="card-foot" id="weightDeltaFoot">暂无数据</div>
+          <div class="progress-wrap">
+            <div class="progress-track"><div class="progress-fill" id="weightProgress" style="background: repeating-linear-gradient(90deg, var(--amber-warning) 0px, var(--amber-warning) 8px, #cc8800 8px, #cc8800 10px);"></div></div>
+            <div class="progress-label"><span>40</span><span>120 公斤</span></div>
+          </div>
+        </div>
+        <div class="dash-card">
+          <div class="card-label">预估1RM仪表</div>
+          <div class="card-value glow" id="best1rmValue">--<span class="card-unit">公斤</span></div>
+          <div class="card-foot" id="best1rmFoot">暂无数据</div>
+          <div class="gauge-container">
+            <div class="gauge" id="rmGauge">
+              <div class="gauge-needle" id="rmNeedle"></div>
+              <div class="gauge-center"></div>
+            </div>
+            <div class="gauge-value-label" id="rmGaugeLabel">0 / 300 公斤</div>
+          </div>
+        </div>
+      </div>
+      <div class="dashboard" id="liftCards" style="margin-top:0;"></div>
+    </section>
+
+    <!-- ── ARCHIVE_MATRIX ── -->
+    <section class="panel">
+      <span class="panel-label">历史数据矩阵</span>
+      <div class="filter-bar">
+        <label for="filterExercise">筛选:</label>
+        <select id="filterExercise">
+          <option value="ALL">全部</option>
+          <option value="SQUAT">深蹲</option>
+          <option value="BENCH_PRESS">卧推</option>
+          <option value="DEADLIFT">硬拉</option>
+          <option value="OVERHEAD_PRESS">过头推举</option>
+          <option value="PULL_UP">引体向上</option>
+          <option value="BARBELL_ROW">杠铃划船</option>
+          <option value="HIP_THRUST">臀推</option>
+          <option value="LUNGE">箭步蹲</option>
+        </select>
+        <span id="filterCount" style="font-size:11px;color:var(--metal-silver);margin-left:8px;"></span>
+      </div>
+      <div class="history-grid-header">
+        <span>日期</span><span>动作</span><span>组数×次数</span>
+        <span>负荷(公斤)</span><span>状态</span><span></span>
+      </div>
+      <div id="historyBody"></div>
+      <p class="empty-state" id="emptyState">暂无训练记录 — 请开始第一组训练</p>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    数据仅存储于浏览器本地 LocalStorage &middot; 不会进行任何外部传输
+  </footer>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<!-- ═══════════ SCRIPT 1 — 开屏动画 + Marquee + Sphere ═══════════ -->
+<script>
+(function() {
+  'use strict';
+
+  /* ── Boot animation ── */
+  (function() {
+    var FINAL_TEXT = '自动化增肌追踪与分析系统v2.0';
+    var GLITCH_CHARS = '░▒▓█▄▀■□◊◆●○⊕⊗↕←→↑↓╬╫╪┼┤├╱╲';
+    var bootOverlay = document.getElementById('bootOverlay');
+    var bootText = document.getElementById('bootText');
+    var curtainLR = document.getElementById('curtainLR');
+    var curtainTB = document.getElementById('curtainTB');
+    var bootComplete = false;
+
+    function openCurtain() {
+      var useLR = Math.random() < 0.5;
+      if (useLR) {
+        curtainLR.classList.add('active');
+        setTimeout(function() { curtainLR.classList.add('open'); }, 80);
+        setTimeout(function() { curtainLR.remove(); }, 1000);
+      } else {
+        curtainTB.classList.add('active');
+        setTimeout(function() { curtainTB.classList.add('open'); }, 80);
+        setTimeout(function() { curtainTB.remove(); }, 1000);
+      }
+    }
+
+    setTimeout(function() {
+      if (bootComplete) return;
+      bootText.classList.add('visible');
+      var idx = 0;
+      var glitchInterval = setInterval(function() {
+        if (bootComplete) { clearInterval(glitchInterval); return; }
+        var result = '';
+        for (var i = 0; i < FINAL_TEXT.length; i++) {
+          result += i < idx ? FINAL_TEXT[i] : GLITCH_CHARS[Math.floor(Math.random() * GLITCH_CHARS.length)];
+        }
+        bootText.textContent = result;
+        if (++idx > FINAL_TEXT.length) clearInterval(glitchInterval);
+      }, 60);
+    }, 3000);
+
+    setTimeout(function() {
+      if (bootComplete) return;
+      bootComplete = true;
+      bootOverlay.style.opacity = '0';
+      bootOverlay.style.transition = 'opacity 0.4s cubic-bezier(.4,0,.2,1)';
+      setTimeout(function() { bootOverlay.remove(); }, 400);
+      openCurtain();
+    }, 5000);
+  })();
+
+  /* ── Background music (默认开启：静音自动播放，首次任意交互时取消静音) ── */
+  (function() {
+    var audio = document.getElementById('bgMusic');
+    var toggleBtn = document.getElementById('musicToggle');
+    var dot = document.getElementById('musicDot');
+    var label = document.getElementById('musicLabel');
+
+    function reflectState() {
+      var playing = !audio.paused;
+      dot.classList.toggle('green', playing);
+      dot.classList.toggle('off', !playing);
+      label.textContent = '音乐: ' + (playing ? '开' : '关');
+      toggleBtn.setAttribute('aria-pressed', String(playing));
+    }
+    audio.addEventListener('play', reflectState);
+    audio.addEventListener('pause', reflectState);
+
+    // 资源加载失败时把"静默失败"变成看得见的提示（常见于手机 file:// 访问限制同目录资源）
+    audio.addEventListener('error', function() {
+      var code = audio.error ? audio.error.code : 'unknown';
+      console.warn('[bgMusic] 加载失败，error code=' + code + '（1=中止 2=网络错误 3=解码错误 4=资源不支持/找不到）');
+      label.textContent = '音乐: 加载失败';
+      dot.classList.remove('green');
+      dot.classList.add('off');
+    });
+
+    var GESTURE_EVENTS = ['click', 'keydown', 'pointerdown', 'touchstart', 'wheel', 'scroll'];
+    function unmuteOnGesture() {
+      audio.muted = false;
+      // 兜底：万一静音自动播放本身也被拦截了，这里顺带补一次播放
+      if (audio.paused) audio.play().catch(function(err) { console.warn('[bgMusic] 首次交互播放失败：', err && err.message); });
+      GESTURE_EVENTS.forEach(function(type) { document.removeEventListener(type, unmuteOnGesture); });
+    }
+
+    function tryAutoplay() {
+      audio.muted = true;
+      var p = audio.play();
+      if (p && p.catch) {
+        p.catch(function(err) {
+          console.warn('[bgMusic] 静音自动播放被拦截，等待首次交互：', err && err.message);
+        });
+      }
+      GESTURE_EVENTS.forEach(function(type) { document.addEventListener(type, unmuteOnGesture, { once: true }); });
+    }
+
+    toggleBtn.addEventListener('click', function() {
+      audio.muted = false;
+      if (audio.paused) audio.play().catch(function(err) { console.warn('[bgMusic] 手动播放失败：', err && err.message); });
+      else audio.pause();
+    });
+
+    tryAutoplay();
+  })();
+
+  /* ── Marquee cards ── */
+  var ROW1 = [
+    { src: 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=520&h=680&fit=crop', tag: 'ATH-001', name: 'POWER SURGE' },
+    { src: 'https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?w=520&h=680&fit=crop', tag: 'ATH-002', name: 'IRON GRIP' },
+    { src: 'https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?w=520&h=680&fit=crop', tag: 'ATH-003', name: 'STEEL FORM' },
+    { src: 'https://images.unsplash.com/photo-1517836357463-d25dfeac3438?w=520&h=680&fit=crop', tag: 'ATH-004', name: 'DARK PULSE' },
+    { src: 'https://images.unsplash.com/photo-1583454110551-21f2fa2afe61?w=520&h=680&fit=crop', tag: 'ATH-005', name: 'CORE FORGE' },
+    { src: 'https://images.unsplash.com/photo-1549060279-7e168fcee0c2?w=520&h=680&fit=crop', tag: 'ATH-006', name: 'RED LINE' },
+  ];
+  var ROW2 = [
+    { src: 'https://images.unsplash.com/photo-1599058945522-28d584b6f0ff?w=520&h=680&fit=crop', tag: 'ATH-007', name: 'BEAST MODE' },
+    { src: 'https://images.unsplash.com/photo-1605296867304-46d5465a13f1?w=520&h=680&fit=crop', tag: 'ATH-008', name: 'HEAVY LIFT' },
+    { src: 'https://images.unsplash.com/photo-1583454110551-21f2fa2afe61?w=520&h=680&fit=crop', tag: 'ATH-009', name: 'PUSH LIMIT' },
+    { src: 'https://images.unsplash.com/photo-1574680096145-d05b474e2155?w=520&h=680&fit=crop', tag: 'ATH-010', name: 'RAW FORCE' },
+    { src: 'https://images.unsplash.com/photo-1526506118085-60ce8714f8c5?w=520&h=680&fit=crop', tag: 'ATH-011', name: 'GRIND CORE' },
+    { src: 'https://images.unsplash.com/photo-1550345332-09e3ac987658?w=520&h=680&fit=crop', tag: 'ATH-012', name: 'TITAN WILL' },
+  ];
+
+  function buildCards(items) {
+    return items.map(function(a) {
+      return '<div class="img-card"><img src="' + a.src + '" alt="' + a.name + '" loading="lazy" />' +
+        '<div class="scan"></div><div class="overlay"><span class="tag">' + a.tag + '</span><span class="name">' + a.name + '</span></div></div>';
+    }).join('');
+  }
+
+  var t1 = document.getElementById('track1');
+  var t2 = document.getElementById('track2');
+  t1.innerHTML = buildCards(ROW1) + buildCards(ROW1);
+  t2.innerHTML = buildCards(ROW2) + buildCards(ROW2);
+
+  /* ── 3D Sphere ── */
+  var SPHERE_PHOTOS = [
+    'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1517836357463-d25dfeac3438?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1583454110551-21f2fa2afe61?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1549060279-7e168fcee0c2?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1599058945522-28d584b6f0ff?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1605296867304-46d5465a13f1?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1574680096145-d05b474e2155?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1526506118085-60ce8714f8c5?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1550345332-09e3ac987658?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1576678927484-cc907957088c?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1518611012118-696072aa579a?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1540497077202-7c8a3999166f?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1579758629938-03607ccdbaba?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1594381898411-846e7d193883?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1597452485669-2c7bb5fef90d?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1580086319619-3ed498161c77?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1574680178050-55c6a6a96e0a?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1546483875-ad9014c88eba?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1517963879433-6ad2b056d712?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1518310383802-640c2de311b2?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1486218119243-13883505764c?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1532029837206-abbe2b7620e3?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1506126613408-eca07ce68773?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1545389336-cf090694435e?w=200&h=260&fit=crop',
+    'https://images.unsplash.com/photo-1549576490-b0b4831ef60a?w=200&h=260&fit=crop',
+  ];
+
+  var sphereEl = document.getElementById('sphere');
+  var sphereContainer = document.getElementById('sphereContainer');
+  var marqueeWrapper = document.getElementById('marqueeWrapper');
+  var sectionMarquee = document.getElementById('sectionMarquee');
+  var RADIUS = 320;
+  var totalCards = SPHERE_PHOTOS.length;
+  var sphereCards = [];
+
+  for (var i = 0; i < totalCards; i++) {
+    var card = document.createElement('div');
+    card.className = 'sphere-card';
+    card.setAttribute('aria-hidden', 'true');
+    var img = document.createElement('img');
+    img.src = SPHERE_PHOTOS[i]; img.loading = 'lazy'; img.alt = '';
+    card.appendChild(img);
+    sphereEl.appendChild(card);
+    sphereCards.push(card);
+  }
+
+  var spherePositions = [];
+  for (var i = 0; i < totalCards; i++) {
+    var phi = Math.acos(-1 + (2 * i) / totalCards);
+    var theta = Math.sqrt(totalCards * Math.PI) * phi;
+    spherePositions.push({
+      x: RADIUS * Math.cos(theta) * Math.sin(phi),
+      y: RADIUS * Math.sin(theta) * Math.sin(phi),
+      z: RADIUS * Math.cos(phi),
+      ry: -theta * (180 / Math.PI)
+    });
+  }
+
+  var scatterPositions = [];
+  for (var i = 0; i < totalCards; i++) {
+    scatterPositions.push({
+      x: (Math.random() - 0.5) * 2000,
+      y: (Math.random() - 0.5) * 2000,
+      z: (Math.random() - 0.5) * 1000,
+      ry: (Math.random() - 0.5) * 720
+    });
+  }
+
+  var scrollProgress = 0, sphereRotX = 0, sphereRotY = 0;
+  var autoRotateY = 0, isDragging = false, lastMouseX = 0, lastMouseY = 0;
+  var sphereActive = false;
+  var snapTriggered = false;
+  var SNAP_THRESHOLD = 0.82;
+  var snapCueEl = document.getElementById('snapCue');
+  var controlTextEl = document.getElementById('controlText');
+  var sharedAudioCtx = null;
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  function updateSphere(progress) {
+    var p = clamp(progress, 0, 1);
+    if (marqueeWrapper) {
+      var mq = p < 0.25 ? 1 - (p / 0.25) : 0;
+      marqueeWrapper.style.opacity = mq;
+      marqueeWrapper.style.transform = 'skewY(-4deg) scale(' + (p < 0.25 ? 1 - (p / 0.25) * 0.3 : 0.7) + ')';
+    }
+    if (p > 0.15 && p < 0.95) { sphereContainer.classList.add('active'); sphereActive = true; }
+    else if (p <= 0.15) { sphereContainer.classList.remove('active'); sphereActive = false; }
+
+    var fp = clamp((p - 0.2) / 0.5, 0, 1);
+    var eased = fp < 0.5 ? 2 * fp * fp : 1 - Math.pow(-2 * fp + 2, 2) / 2;
+
+    if (!snapTriggered) {
+      for (var i = 0; i < totalCards; i++) {
+        var c = sphereCards[i], sp = scatterPositions[i], tp = spherePositions[i];
+        if (fp <= 0) {
+          c.style.transform = 'translate3d(' + sp.x + 'px,' + sp.y + 'px,' + sp.z + 'px) rotateY(' + sp.ry + 'deg)';
+          c.style.opacity = '0';
+        } else if (fp >= 1) {
+          c.style.transform = 'translate3d(' + tp.x + 'px,' + tp.y + 'px,' + tp.z + 'px) rotateY(' + tp.ry + 'deg)';
+          c.style.opacity = '1';
+        } else {
+          c.style.transform = 'translate3d(' + lerp(sp.x, tp.x, eased) + 'px,' + lerp(sp.y, tp.y, eased) + 'px,' + lerp(sp.z, tp.z, eased) + 'px) rotateY(' + lerp(sp.ry, tp.ry, eased) + 'deg)';
+          c.style.opacity = String(clamp(eased, 0, 1));
+        }
+      }
+    }
+
+    if (!snapTriggered && p >= SNAP_THRESHOLD) {
+      snapTriggered = true;
+      triggerSnap();
+    }
+  }
+
+  /* ── Snap: 响指 → 合成音效 → 粒子爆炸 → 卡片消散 → 文字显现 ── */
+  function playSnapSound() {
+    try {
+      if (!sharedAudioCtx) sharedAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      var ctx = sharedAudioCtx;
+      if (ctx.state === 'suspended') ctx.resume();
+      var now = ctx.currentTime;
+
+      var bufferSize = Math.floor(ctx.sampleRate * 0.05);
+      var buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      var data = buffer.getChannelData(0);
+      for (var i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+      var noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+      var filter = ctx.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.value = 2800;
+      var noiseGain = ctx.createGain();
+      noiseGain.gain.setValueAtTime(0.9, now);
+      noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      noise.connect(filter);
+      filter.connect(noiseGain);
+      noiseGain.connect(ctx.destination);
+      noise.start(now);
+      noise.stop(now + 0.06);
+
+      var tick = ctx.createOscillator();
+      tick.type = 'square';
+      tick.frequency.setValueAtTime(1600, now);
+      tick.frequency.exponentialRampToValueAtTime(600, now + 0.03);
+      var tickGain = ctx.createGain();
+      tickGain.gain.setValueAtTime(0.4, now);
+      tickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+      tick.connect(tickGain);
+      tickGain.connect(ctx.destination);
+      tick.start(now);
+      tick.stop(now + 0.035);
+    } catch (e) { /* Web Audio 不可用时静默跳过，不影响其余特效 */ }
+  }
+
+  function spawnParticles() {
+    var colors = ['var(--phosphor-green)', 'var(--amber-warning)', 'var(--metal-silver)'];
+    var frag = document.createDocumentFragment();
+    var nodes = [];
+    for (var i = 0; i < totalCards; i++) {
+      var rect = sphereCards[i].getBoundingClientRect();
+      var ox = rect.left + rect.width / 2;
+      var oy = rect.top + rect.height / 2;
+      for (var k = 0; k < 6; k++) {
+        var p = document.createElement('div');
+        p.className = 'particle';
+        var angle = Math.random() * Math.PI * 2;
+        var dist = 80 + Math.random() * 220;
+        p.style.left = ox + 'px';
+        p.style.top = oy + 'px';
+        p.style.background = colors[(i + k) % colors.length];
+        p.style.setProperty('--dx', (Math.cos(angle) * dist) + 'px');
+        p.style.setProperty('--dy', (Math.sin(angle) * dist) + 'px');
+        p.style.animationDelay = (Math.random() * 120) + 'ms';
+        frag.appendChild(p);
+        nodes.push(p);
+      }
+    }
+    document.body.appendChild(frag);
+    setTimeout(function() {
+      nodes.forEach(function(n) { n.remove(); });
+    }, 1100);
+  }
+
+  function dissolveCards() {
+    for (var i = 0; i < totalCards; i++) {
+      var c = sphereCards[i];
+      c.style.transform = '';
+      c.style.opacity = '';
+      c.style.transitionDelay = (Math.random() * 150) + 'ms';
+      c.classList.add('dissolving');
+    }
+  }
+
+  function revealControlText() {
+    var FINAL_TEXT = '由我掌控';
+    var GLITCH_CHARS = '░▒▓█▄▀■□◊◆●○⊕⊗↕←→↑↓╬╫╪┼┤├╱╲';
+    controlTextEl.classList.add('visible');
+    var idx = 0;
+    var interval = setInterval(function() {
+      var result = '';
+      for (var i = 0; i < FINAL_TEXT.length; i++) {
+        result += i < idx ? FINAL_TEXT[i] : GLITCH_CHARS[Math.floor(Math.random() * GLITCH_CHARS.length)];
+      }
+      controlTextEl.textContent = result;
+      if (++idx > FINAL_TEXT.length) clearInterval(interval);
+    }, 80);
+  }
+
+  function triggerSnap() {
+    playSnapSound();
+    snapCueEl.classList.add('flash');
+    spawnParticles();
+    dissolveCards();
+    setTimeout(revealControlText, 900);
+  }
+
+  var sectionH = sectionMarquee.offsetHeight;
+  window.addEventListener('resize', function() { sectionH = sectionMarquee.offsetHeight; });
+  window.addEventListener('scroll', function() {
+    var scrolled = -sectionMarquee.getBoundingClientRect().top;
+    scrollProgress = clamp(scrolled / (sectionH * 0.6), 0, 1);
+    updateSphere(scrollProgress);
+  }, { passive: true });
+
+  sphereContainer.addEventListener('keydown', function(e) {
+    if (!sphereActive) return;
+    var s = 10;
+    if (e.key === 'ArrowLeft')  { sphereRotY -= s; e.preventDefault(); }
+    if (e.key === 'ArrowRight') { sphereRotY += s; e.preventDefault(); }
+    if (e.key === 'ArrowUp')    { sphereRotX = clamp(sphereRotX - s, -60, 60); e.preventDefault(); }
+    if (e.key === 'ArrowDown')  { sphereRotX = clamp(sphereRotX + s, -60, 60); e.preventDefault(); }
+  });
+
+  (function animateSphere() {
+    if (sphereActive && scrollProgress > 0.5 && !isDragging) autoRotateY += 0.15;
+    sphereEl.style.transform = 'rotateX(' + sphereRotX + 'deg) rotateY(' + (autoRotateY + sphereRotY) + 'deg)';
+    requestAnimationFrame(animateSphere);
+  })();
+
+  sphereContainer.addEventListener('mousedown', function(e) {
+    isDragging = true; lastMouseX = e.clientX; lastMouseY = e.clientY;
+    sphereContainer.style.cursor = 'grabbing';
+  });
+  window.addEventListener('mousemove', function(e) {
+    if (!isDragging) return;
+    sphereRotY += (e.clientX - lastMouseX) * 0.4;
+    sphereRotX = clamp(sphereRotX - (e.clientY - lastMouseY) * 0.4, -60, 60);
+    lastMouseX = e.clientX; lastMouseY = e.clientY;
+  });
+  window.addEventListener('mouseup', function() { isDragging = false; sphereContainer.style.cursor = 'grab'; });
+  sphereContainer.style.cursor = 'grab';
+
+})();
+</script>
+
+<!-- ═══════════ SCRIPT 2 — 健身追踪应用 ═══════════ -->
+<script>
+(function() {
+  'use strict';
+
+  const STORAGE_KEY = 'iron_core_records';
+  const MAX_VOLUME = 5000;
+  const GAUGE_MAX = 300;
+
+  const EXERCISE_NAMES = {
+    SQUAT: '深蹲', BENCH_PRESS: '卧推', DEADLIFT: '硬拉',
+    OVERHEAD_PRESS: '过头推举', PULL_UP: '引体向上', BARBELL_ROW: '杠铃划船',
+    HIP_THRUST: '臀推', LUNGE: '箭步蹲',
+  };
+  function exerciseName(key) { return EXERCISE_NAMES[key] || key; }
+
+  function loadRecords() {
+    try { const raw = localStorage.getItem(STORAGE_KEY); return raw ? JSON.parse(raw) : []; }
+    catch { return []; }
+  }
+  function saveRecords(records) { localStorage.setItem(STORAGE_KEY, JSON.stringify(records)); }
+
+  let records = loadRecords();
+
+  /* ── App clock ── */
+  function updateClock() {
+    const now = new Date(), pad = n => String(n).padStart(2, '0');
+    document.getElementById('clockDisplay').textContent =
+      pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+  }
+  setInterval(updateClock, 1000);
+  updateClock();
+
+  /* ── Toast ── */
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = '> ' + msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2500);
+  }
+
+  /* ── 1RM (Epley) ── */
+  function est1RM(weight, reps) {
+    if (reps <= 0) return 0;
+    if (reps === 1) return weight;
+    return Math.round(weight * (1 + reps / 30));
+  }
+
+  /* ── Load classification ── */
+  function classifyLoad(volume) {
+    if (volume < 500)  return { label: '轻量', color: 'green' };
+    if (volume < 2000) return { label: '中等', color: 'amber' };
+    return { label: '大量', color: 'red' };
+  }
+
+  /* ── Date helper ── */
+  function todayStr() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  }
+
+  /* ── Form ── */
+  const form = document.getElementById('recordForm');
+  const dateInput = document.getElementById('date');
+  dateInput.value = todayStr();
+
+  form.addEventListener('submit', function(e) {
+    e.preventDefault();
+    const btn = form.querySelector('.btn-execute');
+    const orig = btn.textContent;
+    btn.classList.add('loading');
+    btn.textContent = '████ 保存中...';
+    setTimeout(function() {
+      const rec = {
+        id: Date.now(),
+        date: dateInput.value,
+        exercise: document.getElementById('exercise').value,
+        sets: parseInt(document.getElementById('sets').value, 10),
+        weight: parseFloat(document.getElementById('weight').value),
+        reps: parseInt(document.getElementById('reps').value, 10),
+        bodyweight: parseFloat(document.getElementById('bodyweight').value),
+      };
+      records.push(rec);
+      saveRecords(records);
+      form.reset();
+      dateInput.value = todayStr();
+      renderAll();
+      btn.classList.remove('loading');
+      btn.textContent = orig;
+      showToast('记录已保存 — ' + exerciseName(rec.exercise));
+    }, 800);
+  });
+
+  const filterEl = document.getElementById('filterExercise');
+  filterEl.addEventListener('change', renderHistory);
+
+  function renderAll() { renderDashboard(); renderHistory(); renderLiftCards(); renderTrainingStatus(); }
+
+  /* ── Dashboard ── */
+  function renderDashboard() {
+    const today = todayStr();
+    const todayRecs = records.filter(r => r.date === today);
+    const todayVol = todayRecs.reduce((s, r) => s + r.sets * r.reps * r.weight, 0);
+
+    document.getElementById('todayLoadValue').innerHTML = todayVol.toLocaleString() + '<span class="card-unit">公斤</span>';
+    document.getElementById('todayLoadFoot').textContent = todayRecs.length ? '今日已记录 ' + todayRecs.length + ' 条' : '今日暂无数据';
+    document.getElementById('loadProgress').style.width = Math.min((todayVol / MAX_VOLUME) * 100, 100) + '%';
+
+    const dv = {};
+    records.forEach(r => { dv[r.date] = (dv[r.date] || 0) + r.sets * r.reps * r.weight; });
+    let histMax = 0;
+    Object.keys(dv).forEach(d => { if (d !== today && dv[d] > histMax) histMax = dv[d]; });
+    const loadEl = document.getElementById('todayLoadValue');
+    if (histMax > 0 && todayVol > histMax) loadEl.classList.add('overload');
+    else loadEl.classList.remove('overload');
+
+    if (records.length > 0) {
+      const sorted = [...records].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+      const latest = sorted[0];
+      document.getElementById('currentWeightValue').innerHTML = latest.bodyweight + '<span class="card-unit">公斤</span>';
+      const prev = sorted.find((r, i) => i > 0 && r.bodyweight !== latest.bodyweight);
+      if (prev) {
+        const delta = (latest.bodyweight - prev.bodyweight).toFixed(1);
+        document.getElementById('weightDeltaFoot').textContent = (delta > 0 ? '+' : '') + delta + ' 公斤 (较上次)';
+      } else {
+        document.getElementById('weightDeltaFoot').textContent = '保持稳定';
+      }
+      document.getElementById('weightProgress').style.width = Math.min(Math.max(((latest.bodyweight - 40) / 80) * 100, 0), 100) + '%';
+    }
+
+    let bestRM = 0, bestRec = null;
+    records.forEach(r => { const rm = est1RM(r.weight, r.reps); if (rm > bestRM) { bestRM = rm; bestRec = r; } });
+    document.getElementById('best1rmValue').innerHTML = (bestRM || '--') + '<span class="card-unit">公斤</span>';
+    document.getElementById('best1rmFoot').textContent = bestRec ? exerciseName(bestRec.exercise) + ' · ' + bestRec.date : '暂无数据';
+    const needleDeg = Math.min((bestRM / GAUGE_MAX) * 270, 270);
+    document.getElementById('rmNeedle').style.transform = 'translateX(-50%) rotate(' + (needleDeg - 135) + 'deg)';
+    document.getElementById('rmGaugeLabel').textContent = bestRM + ' / ' + GAUGE_MAX + ' 公斤';
+  }
+
+  /* ── Per-lift cards ── */
+  function renderLiftCards() {
+    const lifts = ['SQUAT', 'BENCH_PRESS', 'DEADLIFT'];
+    const c = document.getElementById('liftCards');
+    c.innerHTML = '';
+    lifts.forEach(lift => {
+      const lr = records.filter(r => r.exercise === lift);
+      let br = 0;
+      lr.forEach(r => { const rm = est1RM(r.weight, r.reps); if (rm > br) br = rm; });
+      const card = document.createElement('div');
+      card.className = 'dash-card';
+      card.innerHTML = '<div class="card-label">' + exerciseName(lift) + ' · 预估1RM</div>' +
+        '<div class="card-value glow">' + (br || '--') + '<span class="card-unit">公斤</span></div>' +
+        '<div class="card-foot">' + (lr.length ? '已记录 ' + lr.length + ' 组' : '暂无数据') + '</div>';
+      c.appendChild(card);
+    });
+  }
+
+  /* ── Training status ── */
+  function renderTrainingStatus() {
+    const today = todayStr();
+    const todayVol = records.filter(r => r.date === today).reduce((s, r) => s + r.sets * r.reps * r.weight, 0);
+    const status = classifyLoad(todayVol);
+    const dot = document.getElementById('trainingStatusDot');
+    dot.className = 'status-indicator ' + status.color;
+    dot.style.width = '10px'; dot.style.height = '10px';
+    document.getElementById('trainingStatusText').textContent = status.label;
+    document.getElementById('recordCountStatus').textContent = records.length;
+  }
+
+  /* ── History ── */
+  function renderHistory() {
+    const body = document.getElementById('historyBody');
+    const empty = document.getElementById('emptyState');
+    const filter = filterEl.value;
+    let filtered = (filter === 'ALL' ? records : records.filter(r => r.exercise === filter))
+      .slice().sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+
+    document.getElementById('filterCount').textContent = filtered.length + ' 条记录';
+    if (filtered.length === 0) { body.innerHTML = ''; empty.style.display = 'block'; return; }
+    empty.style.display = 'none';
+
+    body.innerHTML = filtered.map(r => {
+      const vol = r.sets * r.reps * r.weight;
+      const status = classifyLoad(vol);
+      return '<div class="history-row">' +
+        '<span>' + r.date + '</span>' +
+        '<span>' + exerciseName(r.exercise) + '</span>' +
+        '<span>' + r.sets + '×' + r.reps + '</span>' +
+        '<span>' + r.weight + ' <small style="color:var(--phosphor-dim)">(' + vol + ' 总)</small></span>' +
+        '<span class="status-cell"><span class="status-indicator ' + status.color + '" style="width:8px;height:8px;"></span>' + status.label + '</span>' +
+        '<span><button class="delete-btn" data-id="' + r.id + '">删除</button></span>' +
+        '</div>';
+    }).join('');
+
+    body.querySelectorAll('.delete-btn').forEach(btn => {
+      btn.addEventListener('click', function() {
+        const id = parseInt(this.getAttribute('data-id'), 10);
+        records = records.filter(r => r.id !== id);
+        saveRecords(records);
+        renderAll();
+        showToast('记录已清除');
+      });
+    });
+  }
+
+  /* ── Gauge ticks ── */
+  (function() {
+    const g = document.getElementById('rmGauge');
+    for (let i = 0; i <= 18; i++) {
+      const tick = document.createElement('div');
+      tick.className = 'gauge-tick';
+      tick.style.transform = 'rotate(' + (i * 15 - 135) + 'deg)';
+      g.appendChild(tick);
+    }
+  })();
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
