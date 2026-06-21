@@ -130,9 +130,32 @@ body::after {
   z-index: 10000;
   background: var(--terminal-black);
   display: flex;
+  flex-direction: column;
   justify-content: center;
   align-items: center;
+  gap: 32px;
   overflow: hidden;
+}
+.boot-enter-btn {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: var(--phosphor-green);
+  background: transparent;
+  border: 1px solid var(--phosphor-green);
+  padding: 10px 28px;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s var(--ease-in-out-soft), background 0.2s;
+  z-index: 1;
+}
+.boot-enter-btn.visible { opacity: 1; pointer-events: auto; animation: enter-btn-pulse 1.8s ease-in-out infinite; }
+.boot-enter-btn:hover { background: var(--green-08); }
+@keyframes enter-btn-pulse {
+  0%, 100% { box-shadow: 0 0 4px var(--green-25); }
+  50% { box-shadow: 0 0 16px var(--green-45); }
 }
 .boot-scanline {
   position: absolute;
@@ -575,6 +598,7 @@ body::after {
 <div id="bootOverlay" role="status" aria-live="polite">
   <div class="boot-scanline"></div>
   <div class="boot-text" id="bootText"></div>
+  <button class="boot-enter-btn" id="bootEnterBtn" type="button">点击进入</button>
 </div>
 
 <div class="curtain-lr" id="curtainLR">
@@ -768,6 +792,7 @@ body::after {
     var GLITCH_CHARS = '░▒▓█▄▀■□◊◆●○⊕⊗↕←→↑↓╬╫╪┼┤├╱╲';
     var bootOverlay = document.getElementById('bootOverlay');
     var bootText = document.getElementById('bootText');
+    var bootEnterBtn = document.getElementById('bootEnterBtn');
     var curtainLR = document.getElementById('curtainLR');
     var curtainTB = document.getElementById('curtainTB');
     var bootComplete = false;
@@ -785,6 +810,16 @@ body::after {
       }
     }
 
+    function finishBoot() {
+      if (bootComplete) return;
+      bootComplete = true;
+      bootOverlay.style.opacity = '0';
+      bootOverlay.style.transition = 'opacity 0.4s cubic-bezier(.4,0,.2,1)';
+      setTimeout(function() { bootOverlay.remove(); }, 400);
+      openCurtain();
+    }
+    bootEnterBtn.addEventListener('click', finishBoot);
+
     setTimeout(function() {
       if (bootComplete) return;
       bootText.classList.add('visible');
@@ -796,18 +831,12 @@ body::after {
           result += i < idx ? FINAL_TEXT[i] : GLITCH_CHARS[Math.floor(Math.random() * GLITCH_CHARS.length)];
         }
         bootText.textContent = result;
-        if (++idx > FINAL_TEXT.length) clearInterval(glitchInterval);
+        if (++idx > FINAL_TEXT.length) {
+          clearInterval(glitchInterval);
+          if (!bootComplete) bootEnterBtn.classList.add('visible');
+        }
       }, 60);
     }, 3000);
-
-    setTimeout(function() {
-      if (bootComplete) return;
-      bootComplete = true;
-      bootOverlay.style.opacity = '0';
-      bootOverlay.style.transition = 'opacity 0.4s cubic-bezier(.4,0,.2,1)';
-      setTimeout(function() { bootOverlay.remove(); }, 400);
-      openCurtain();
-    }, 5000);
   })();
 
   /* ── Background music (默认开启：静音自动播放，首次任意交互时取消静音) ── */
